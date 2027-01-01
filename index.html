@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SCADA Hồ Tưới Tiêu — Giám sát & Điều khiển Mức nước PID</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <!-- TOP HEADER -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/>
+          <path d="M8.5 14.5c1.5 1.2 5.5 1.2 7 0"/>
+        </svg>
+      </div>
+      <div>
+        <h1>SCADA Hồ Tưới Tiêu · Thuật toán PID</h1>
+        <p class="subtitle">Hệ thống giám sát và điều khiển ổn định mức nước tự động</p>
+      </div>
+    </div>
+
+    <div class="topbar-controls">
+      <div class="status-group">
+        <span id="runStatusPill" class="pill pill-running"><span class="dot"></span>ĐANG CHẠY</span>
+        <span id="modeStatusPill" class="pill pill-auto">AUTO · PID</span>
+        <span class="clock-chip" title="Thời gian mô phỏng">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          <span id="simClock">00:00</span>
+        </span>
+      </div>
+
+      <div class="speed-group" role="group" aria-label="Tốc độ mô phỏng">
+        <button class="btn-chip" data-speed="1">1×</button>
+        <button class="btn-chip" data-speed="5">5×</button>
+        <button class="btn-chip active" data-speed="10">10×</button>
+        <button class="btn-chip" data-speed="25">25×</button>
+      </div>
+
+      <div class="action-group">
+        <button id="btnPlayPause" class="btn btn-primary" title="Tạm dừng / Tiếp tục (Space)">
+          <span id="playPauseLabel">Tạm dừng</span>
+        </button>
+        <button id="btnReset" class="btn btn-secondary" title="Đặt lại mô phỏng">Đặt lại</button>
+        <button id="btnSound" class="btn btn-secondary btn-icon" title="Bật/tắt âm cảnh báo">
+          <span id="soundIcon">🔇</span>
+        </button>
+        <button id="btnSettings" class="btn btn-secondary" title="Cấu hình bể chứa & ngưỡng cảnh báo">Cấu hình</button>
+        <button id="btnExportCsv" class="btn btn-secondary" title="Xuất dữ liệu CSV">Xuất CSV</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ALARM BANNER -->
+  <div id="alarmBanner" class="alarm-banner normal">
+    <div class="alarm-content">
+      <span id="alarmBadge" class="alarm-badge">AN TOÀN</span>
+      <span id="alarmMessage">Mức nước trong vùng vận hành an toàn</span>
+    </div>
+    <button id="btnAckAlarm" class="btn btn-sm btn-ack hidden">Xác nhận (ACK)</button>
+  </div>
+
+  <!-- MAIN CONTAINER -->
+  <main class="container">
+    <!-- KPI STRIP -->
+    <section class="kpi-grid" aria-label="Chỉ số vận hành chính">
+      <article class="kpi-card">
+        <div class="kpi-label">Mực nước hiện tại (PV)</div>
+        <div class="kpi-value-row">
+          <span id="kpiPV" class="kpi-value text-cyan">2.20</span>
+          <span class="kpi-unit">m</span>
+        </div>
+        <div id="kpiVolume" class="kpi-sub">Dung tích: 396 m³ (40%)</div>
+      </article>
+
+      <article class="kpi-card">
+        <div class="kpi-label">Mức nước đặt (SP)</div>
+        <div class="kpi-value-row">
+          <span id="kpiSP" class="kpi-value text-emerald">2.80</span>
+          <span class="kpi-unit">m</span>
+        </div>
+        <div id="kpiError" class="kpi-sub">Sai số e: +0.600 m</div>
+      </article>
+
+      <article class="kpi-card">
+        <div class="kpi-label">Lệnh điều khiển bơm (u / MV)</div>
+        <div class="kpi-value-row">
+          <span id="kpiOutput" class="kpi-value text-amber">27.0</span>
+          <span class="kpi-unit">%</span>
+        </div>
+        <div id="kpiActuator" class="kpi-sub">Vị trí thực: 27.0% · AUTO</div>
+      </article>
+
+      <article class="kpi-card">
+        <div class="kpi-label">Lưu lượng Vào / Ra</div>
+        <div class="kpi-value-row">
+          <span id="kpiQIn" class="kpi-value text-sky">0.68</span>
+          <span class="kpi-sep">/</span>
+          <span id="kpiQOut" class="kpi-value-sm text-slate">0.70</span>
+          <span class="kpi-unit">m³/s</span>
+        </div>
+        <div id="kpiBalance" class="kpi-sub">Cân bằng: -0.02 m³/s</div>
+      </article>
+
+      <article class="kpi-card">
+        <div class="kpi-label">Chất lượng ổn định</div>
+        <div class="kpi-value-row">
+          <span id="kpiStateBadge" class="state-chip state-tracking">ĐANG BÁM</span>
+        </div>
+        <div id="kpiQualitySub" class="kpi-sub">Vọt lố: 0.0% · IAE: 0.0</div>
+      </article>
+    </section>
+
+    <!-- MAIN TWO-COLUMN SECTION -->
+    <section class="workspace-grid">
+      <!-- LEFT: RESERVOIR VISUALIZATION + DISTURBANCES -->
+      <div class="col-left">
+        <div class="panel">
+          <div class="panel-header">
+            <h2>Mặt cắt Hồ Tưới Tiêu (Trực quan thời gian thực)</h2>
+            <div class="legend-pills">
+              <span class="legend-item"><i style="background:#38bdf8"></i>Mức nước (PV)</span>
+              <span class="legend-item"><i style="background:#10b981"></i>Mức đặt (SP)</span>
+              <span class="legend-item"><i style="background:#fb7185"></i>Ngưỡng HH/LL</span>
+            </div>
+          </div>
+          <div class="canvas-wrap reservoir-wrap">
+            <canvas id="reservoirCanvas"></canvas>
+          </div>
+        </div>
+
+        <!-- DISTURBANCES & SCENARIOS -->
+        <div class="panel">
+          <div class="panel-header">
+            <h2>Mô phỏng Nhiễu &amp; Kịch bản Vận hành</h2>
+          </div>
+          <div class="panel-body">
+            <div class="disturbance-grid">
+              <div class="control-row">
+                <div class="control-label-row">
+                  <label for="sliderValve">Van kênh tưới V-01 (Phụ tải)</label>
+                  <span id="valValve" class="mono">35%</span>
+                </div>
+                <input type="range" id="sliderValve" min="0" max="100" step="1" value="35" />
+              </div>
+
+              <div class="control-row">
+                <div class="control-label-row">
+                  <label for="sliderRain">Lưu lượng mưa bổ sung</label>
+                  <span id="valRain" class="mono">0.00 m³/s</span>
+                </div>
+                <input type="range" id="sliderRain" min="0" max="2.0" step="0.05" value="0" />
+              </div>
+
+              <div class="control-row">
+                <div class="control-label-row">
+                  <label for="sliderEvap">Bốc hơi / Thấm đáy</label>
+                  <span id="valEvap" class="mono">0.04 m³/s</span>
+                </div>
+                <input type="range" id="sliderEvap" min="0" max="0.5" step="0.01" value="0.04" />
+              </div>
+            </div>
+
+            <div class="scenario-bar">
+              <span class="scenario-label">Kịch bản nhanh:</span>
+              <button class="btn-scenario" data-scenario="peakIrrigation">Tưới cao điểm (85%)</button>
+              <button class="btn-scenario" data-scenario="heavyRain">Mưa lớn (+1.2 m³/s)</button>
+              <button class="btn-scenario" data-scenario="drought">Hạn hán / Bốc hơi</button>
+              <button class="btn-scenario" data-scenario="closeCanal">Đóng kênh tưới</button>
+              <button class="btn-scenario" data-scenario="stepUp">Bước nhảy SP (+0.8m)</button>
+              <button class="btn-scenario" data-scenario="normalLoad">Phụ tải chuẩn</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT: PID CONTROLLER & METRICS -->
+      <div class="col-right">
+        <div class="panel">
+          <div class="panel-header">
+            <h2>Bộ Điều Khiển PID</h2>
+            <div class="mode-switch" role="group" aria-label="Chế độ điều khiển">
+              <button id="btnModeAuto" class="mode-btn active">AUTO (PID)</button>
+              <button id="btnModeManual" class="mode-btn">MANUAL</button>
+            </div>
+          </div>
+          <div class="panel-body">
+            <!-- SETPOINT -->
+            <div class="sp-box">
+              <div class="control-label-row">
+                <label for="sliderSP"><strong>Mức nước đặt — Setpoint (SP)</strong></label>
+                <div class="num-input-wrap">
+                  <input type="number" id="inputSP" min="0.2" max="4.9" step="0.05" value="2.80" />
+                  <span>m</span>
+                </div>
+              </div>
+              <input type="range" id="sliderSP" min="0.2" max="4.9" step="0.05" value="2.80" />
+              <div class="quick-sp-row">
+                <button class="btn-chip" data-sp="1.5">1.5 m</button>
+                <button class="btn-chip" data-sp="2.5">2.5 m</button>
+                <button class="btn-chip" data-sp="3.2">3.2 m</button>
+                <button class="btn-chip" data-sp="3.8">3.8 m</button>
+                <button class="btn-chip" data-sp="4.2">4.2 m</button>
+              </div>
+            </div>
+
+            <!-- MANUAL PANEL -->
+            <div id="manualPanel" class="manual-box hidden">
+              <div class="control-label-row">
+                <label for="sliderManual"><strong>Điều khiển tay công suất bơm P-01</strong></label>
+                <span id="valManual" class="mono text-amber">28.0%</span>
+              </div>
+              <input type="range" id="sliderManual" min="0" max="100" step="0.5" value="28" />
+              <p class="hint">Chuyển lại AUTO để kích hoạt chuyển chế độ không giật (Bumpless Transfer).</p>
+            </div>
+
+            <!-- AUTO PID PARAMETERS -->
+            <div id="pidParamsPanel">
+              <div class="preset-row">
+                <label for="selectPreset">Cấu hình mẫu:</label>
+                <select id="selectPreset">
+                  <option value="balanced">Cân bằng (Khuyên dùng)</option>
+                  <option value="fast">Phản hồi nhanh</option>
+                  <option value="smooth">Êm ái / Chống vọt lố</option>
+                  <option value="pOnly">Chỉ P (Quan sát sai số tĩnh)</option>
+                  <option value="custom">Tùy chỉnh</option>
+                </select>
+                <button id="btnAutoTune" class="btn btn-sm btn-accent" title="Tính toán Kp, Ki, Kd theo mô hình bể hiện tại (SIMC)">Tự chỉnh SIMC</button>
+              </div>
+              <p id="presetDesc" class="hint">ζ ≈ 0.75 — Đáp ứng nhanh, độ vọt lố nhỏ (&lt;5%), triệt tiêu sai số xác lập và kháng nhiễu tốt.</p>
+
+              <div class="pid-sliders">
+                <div class="control-row">
+                  <div class="control-label-row">
+                    <label for="sliderKp">Hệ số tỉ lệ <strong>K<sub>p</sub></strong> <small>(%/m)</small></label>
+                    <input type="number" id="inputKp" min="0" max="500" step="1" value="160" />
+                  </div>
+                  <input type="range" id="sliderKp" min="0" max="400" step="1" value="160" />
+                </div>
+
+                <div class="control-row">
+                  <div class="control-label-row">
+                    <label for="sliderKi">Hệ số tích phân <strong>K<sub>i</sub></strong> <small>(%/m·s)</small></label>
+                    <input type="number" id="inputKi" min="0" max="30" step="0.05" value="1.80" />
+                  </div>
+                  <input type="range" id="sliderKi" min="0" max="15" step="0.05" value="1.80" />
+                </div>
+
+                <div class="control-row">
+                  <div class="control-label-row">
+                    <label for="sliderKd">Hệ số vi phân <strong>K<sub>d</sub></strong> <small>(%·s/m)</small></label>
+                    <input type="number" id="inputKd" min="0" max="1200" step="5" value="420" />
+                  </div>
+                  <input type="range" id="sliderKd" min="0" max="1000" step="5" value="420" />
+                </div>
+
+                <div class="mini-row">
+                  <div class="mini-field">
+                    <label for="inputFilterN">Hệ số lọc D (N)</label>
+                    <input type="number" id="inputFilterN" min="1" max="30" step="1" value="8" />
+                  </div>
+                  <div class="mini-field">
+                    <label for="inputDeadband">Vùng chết (m)</label>
+                    <input type="number" id="inputDeadband" min="0" max="0.2" step="0.005" value="0" />
+                  </div>
+                </div>
+              </div>
+
+              <div class="checkbox-row">
+                <label><input type="checkbox" id="chkAntiWindup" checked /> Chống bão hòa tích phân (Anti-Windup)</label>
+                <label><input type="checkbox" id="chkDerivOnPV" checked /> Đạo hàm trên PV (Chống sốc SP)</label>
+              </div>
+
+              <!-- LIVE PID TERM BREAKDOWN -->
+              <div class="pid-terms-box">
+                <div class="terms-title">Đóng góp thành phần PID tức thời</div>
+                <div class="term-bar-row">
+                  <span class="term-name text-cyan">P</span>
+                  <div class="term-track"><div class="term-zero"></div><div id="barP" class="term-fill fill-cyan"></div></div>
+                  <span id="valTermP" class="term-val mono">0.0%</span>
+                </div>
+                <div class="term-bar-row">
+                  <span class="term-name text-emerald">I</span>
+                  <div class="term-track"><div class="term-zero"></div><div id="barI" class="term-fill fill-emerald"></div></div>
+                  <span id="valTermI" class="term-val mono">0.0%</span>
+                </div>
+                <div class="term-bar-row">
+                  <span class="term-name text-amber">D</span>
+                  <div class="term-track"><div class="term-zero"></div><div id="barD" class="term-fill fill-amber"></div></div>
+                  <span id="valTermD" class="term-val mono">0.0%</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- STEP RESPONSE METRICS -->
+        <div class="panel">
+          <div class="panel-header">
+            <h2>Chỉ tiêu Chất lượng Điều khiển</h2>
+            <button id="btnResetMetrics" class="btn btn-sm btn-secondary">Đặt lại</button>
+          </div>
+          <div class="panel-body">
+            <div class="metrics-grid">
+              <div class="metric-item">
+                <span class="metric-name">Sai số xác lập (e<sub>ss</sub>)</span>
+                <span id="mEss" class="metric-val mono">0.000 m</span>
+              </div>
+              <div class="metric-item">
+                <span class="metric-name">Độ vọt lố (M<sub>p</sub>)</span>
+                <span id="mOvershoot" class="metric-val mono">0.0%</span>
+              </div>
+              <div class="metric-item">
+                <span class="metric-name">Thời gian lên (T<sub>r</sub>)</span>
+                <span id="mRise" class="metric-val mono">—</span>
+              </div>
+              <div class="metric-item">
+                <span class="metric-name">Thời gian xác lập (T<sub>s</sub>)</span>
+                <span id="mSettle" class="metric-val mono">—</span>
+              </div>
+              <div class="metric-item">
+                <span class="metric-name">IAE (∫|e|dt)</span>
+                <span id="mIae" class="metric-val mono">0.00</span>
+              </div>
+              <div class="metric-item">
+                <span class="metric-name">ISE (∫e²dt)</span>
+                <span id="mIse" class="metric-val mono">0.00</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- REAL-TIME CHARTS -->
+    <section class="charts-grid">
+      <div class="panel">
+        <div class="panel-header">
+          <h2>Đồ thị Mức nước (PV) &amp; Giá trị đặt (SP)</h2>
+          <div class="chart-controls">
+            <div class="legend-pills">
+              <span class="legend-item"><i style="background:#38bdf8"></i>PV (m)</span>
+              <span class="legend-item"><i style="background:#10b981"></i>SP (m)</span>
+              <span class="legend-item"><i style="background:#fb7185"></i>HH/LL</span>
+            </div>
+            <select id="selectWindow" class="compact-select" title="Cửa sổ thời gian">
+              <option value="120">2 phút</option>
+              <option value="240" selected>4 phút</option>
+              <option value="480">8 phút</option>
+              <option value="900">15 phút</option>
+            </select>
+          </div>
+        </div>
+        <div class="canvas-wrap chart-wrap">
+          <canvas id="levelChartCanvas"></canvas>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <div class="tab-group" role="tablist">
+            <button id="tabOutput" class="tab-btn active" role="tab">Tín hiệu Bơm &amp; Van</button>
+            <button id="tabFlows" class="tab-btn" role="tab">Lưu lượng (m³/s)</button>
+            <button id="tabPidTerms" class="tab-btn" role="tab">Thành phần PID</button>
+          </div>
+          <div id="secondaryLegend" class="legend-pills">
+            <span class="legend-item"><i style="background:#f59e0b"></i>Lệnh u (%)</span>
+            <span class="legend-item"><i style="background:#38bdf8"></i>Thực tế (%)</span>
+            <span class="legend-item"><i style="background:#a78bfa"></i>Van tưới (%)</span>
+          </div>
+        </div>
+        <div class="canvas-wrap chart-wrap">
+          <canvas id="secondaryChartCanvas"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- EVENT & ALARM LOG -->
+    <section class="panel">
+      <div class="panel-header">
+        <h2>Nhật ký Sự kiện &amp; Cảnh báo (Event Log)</h2>
+        <button id="btnClearLog" class="btn btn-sm btn-secondary">Xóa nhật ký</button>
+      </div>
+      <div class="log-table-wrap">
+        <table class="log-table">
+          <thead>
+            <tr>
+              <th>Thời gian</th>
+              <th>Loại</th>
+              <th>Nội dung sự kiện</th>
+              <th>Mức PV</th>
+              <th>Mức SP</th>
+            </tr>
+          </thead>
+          <tbody id="eventLogBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- SETTINGS MODAL -->
+  <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="settingsTitle">Cấu hình Bể chứa &amp; Ngưỡng Cảnh báo</h3>
+        <button id="btnCloseSettings" class="btn-close" aria-label="Đóng">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="settings-section">
+          <h4>Thông số vật lý hồ tưới tiêu</h4>
+          <div class="settings-grid">
+            <label>Chiều cao tối đa H<sub>max</sub> (m)
+              <input type="number" id="cfgHMax" min="2" max="15" step="0.5" value="5.0" />
+            </label>
+            <label>Ngưỡng tràn sự cố (m)
+              <input type="number" id="cfgHOverflow" min="1.5" max="14.5" step="0.05" value="4.75" />
+            </label>
+            <label>Diện tích đáy A<sub>đáy</sub> (m²)
+              <input type="number" id="cfgAreaBottom" min="20" max="5000" step="10" value="160" />
+            </label>
+            <label>Diện tích mặt A<sub>đỉnh</sub> (m²)
+              <input type="number" id="cfgAreaTop" min="20" max="8000" step="10" value="240" />
+            </label>
+            <label>Công suất bơm max Q<sub>in,max</sub> (m³/s)
+              <input type="number" id="cfgQInMax" min="0.2" max="50" step="0.1" value="2.5" />
+            </label>
+            <label>Van tưới max Q<sub>irr,max</sub> (m³/s)
+              <input type="number" id="cfgQIrrMax" min="0.2" max="50" step="0.1" value="2.0" />
+            </label>
+            <label>Hằng số trễ cơ cấu τ<sub>act</sub> (s)
+              <input type="number" id="cfgTauAct" min="0.2" max="15" step="0.1" value="2.5" />
+            </label>
+            <label>Độ nhiễu cảm biến σ (m)
+              <input type="number" id="cfgNoise" min="0" max="0.1" step="0.002" value="0.006" />
+            </label>
+          </div>
+        </div>
+
+        <div class="settings-section">
+          <h4>Ngưỡng cảnh báo &amp; Khóa liên động an toàn</h4>
+          <div class="settings-grid">
+            <label>HH — Rất cao (m)
+              <input type="number" id="cfgHH" min="1" max="14" step="0.1" value="4.5" />
+            </label>
+            <label>H — Cao (m)
+              <input type="number" id="cfgH" min="1" max="14" step="0.1" value="4.0" />
+            </label>
+            <label>L — Thấp (m)
+              <input type="number" id="cfgL" min="0.2" max="10" step="0.1" value="1.2" />
+            </label>
+            <label>LL — Rất thấp (m)
+              <input type="number" id="cfgLL" min="0.1" max="8" step="0.1" value="0.6" />
+            </label>
+          </div>
+          <label class="checkbox-inline">
+            <input type="checkbox" id="cfgInterlock" checked />
+            Bật khóa liên động an toàn (HH tự dừng bơm cấp P-01, LL tự đóng van tưới V-01)
+          </label>
+          <label class="checkbox-inline">
+            <input type="checkbox" id="cfgRetuneOnApply" checked />
+            Tự động tính lại hệ số PID (SIMC) khi thay đổi kích thước hồ/bơm
+          </label>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="btnCancelSettings" class="btn btn-secondary">Hủy</button>
+        <button id="btnSaveSettings" class="btn btn-primary">Áp dụng cấu hình</button>
+      </div>
+    </div>
+  </div>
+
+  <footer class="footer">
+    <span>Phương trình mô phỏng: <code>A(h)·dh/dt = Q_in + Q_rain - Q_irr(h) - Q_evap - Q_overflow</code></span>
+    <span>Phím tắt: <kbd>Space</kbd> Chạy/Dừng · Kéo nhãn <strong>SP</strong> trên hình hồ để đổi mức đặt</span>
+  </footer>
+
+  <!-- Scripts (non-module so opening index.html directly via file:// works cleanly) -->
+  <script src="js/pid.js"></script>
+  <script src="js/reservoir.js"></script>
+  <script src="js/metrics.js"></script>
+  <script src="js/reservoirView.js"></script>
+  <script src="js/charts.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
